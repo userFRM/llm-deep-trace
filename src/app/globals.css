@@ -1779,6 +1779,96 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   margin-bottom: 2px;
 }
 
+/* Team grandchild indicator (sub-agents exist under team members) */
+.team-group-grandchild-indicator {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+/* ── Project grouping ─────────────── */
+
+.project-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 10px;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.project-group-toggle:hover {
+  border-color: #9B72EF;
+  color: #9B72EF;
+}
+
+.project-group-toggle.active {
+  border-color: #9B72EF;
+  color: #9B72EF;
+  background: rgba(155,114,239,0.08);
+}
+
+.project-group {
+  margin-bottom: 1px;
+}
+
+.project-group-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px 5px 12px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border: none;
+  background: rgba(155,114,239,0.04);
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.project-group-header:hover {
+  background: rgba(155,114,239,0.08);
+}
+
+.project-group-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9B72EF;
+  opacity: 0.9;
+}
+
+.project-group-count {
+  background: rgba(155,114,239,0.12);
+  color: #9B72EF;
+  border-radius: 8px;
+  padding: 0 5px;
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.project-group-time {
+  font-size: 9px;
+  color: var(--text-3);
+  font-family: var(--mono);
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
 .team-badge {
   color: #F59E0B !important;
   background: rgba(245,158,11,0.08) !important;
