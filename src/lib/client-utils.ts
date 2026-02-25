@@ -184,13 +184,21 @@ export function looksLikeMarkdown(text: string): boolean {
 
 export function cleanPreview(text: string): string {
   if (!text) return "";
-  return text
+  let out = text
     // Strip OpenClaw timestamp prefix [Thu 2026-02-19 16:02 GMT+1]
     .replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}[^\]]*\]\s*/i, "")
     // Strip [media attached: ...] prefix
     .replace(/^\[media attached:[^\]]*\]\s*/i, "")
     // Strip System: [...] prefix
     .replace(/^System:\s*\[[^\]]*\]\s*/i, "")
+    // Strip XML tag blocks: <tag ...>content</tag> for noisy tags
+    .replace(/<(search_quality_reflection|function_calls|antml:thinking|antml:[\w-]+|result|context|environment_details|system-reminder)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    // Strip self-closing XML tags
+    .replace(/<[a-z][\w-]*\s[^>]*\/>\s*/gi, "")
+    // Strip remaining XML open/close tags
+    .replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?\s*>/gi, "")
+    // Strip horizontal rule lines (exactly "---" on a line)
+    .replace(/^---+$/gm, "")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/\*(.+?)\*/g, "$1")
@@ -202,9 +210,12 @@ export function cleanPreview(text: string): string {
     .replace(/^>\s+/gm, "")
     .replace(/[\u{1F000}-\u{1FFFF}]/gu, "")
     .replace(/[\u2600-\u27BF\uFE00-\uFE0F]/g, "")
-    .replace(/\s{2,}/g, " ")
     .replace(/\n+/g, " ")
+    .replace(/\s{2,}/g, " ")
     .trim();
+  // If the only remaining content is a file path, return empty so sessionLabel uses a better fallback
+  if (/^(\/home\/|~\/)\S+$/.test(out)) return "";
+  return out;
 }
 
 // Simple Icons brand SVGs (CC0) — all 24×24 viewBox, rendered at 12×12
