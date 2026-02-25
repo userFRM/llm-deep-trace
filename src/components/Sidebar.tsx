@@ -133,6 +133,41 @@ function ContextMenu({
   );
 }
 
+function ProjectContextMenu({
+  x, y, projectName, sessions: projectSessions, onClose, onSelectAll, onDeleteAll, onExpandAll, onCollapseAll,
+}: {
+  x: number; y: number; projectName: string; sessions: SessionInfo[];
+  onClose: () => void; onSelectAll: () => void; onDeleteAll: () => void;
+  onExpandAll: () => void; onCollapseAll: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [onClose]);
+
+  return (
+    <div ref={ref} className="ctx-menu" style={{ top: y, left: x }}>
+      <button className="ctx-menu-item" onClick={onSelectAll}>
+        Select all sessions
+      </button>
+      <button className="ctx-menu-item" onClick={onExpandAll}>
+        Expand all
+      </button>
+      <button className="ctx-menu-item" onClick={onCollapseAll}>
+        Collapse all
+      </button>
+      <div className="ctx-menu-sep" />
+      <button className="ctx-menu-item ctx-menu-danger" onClick={onDeleteAll}>
+        Delete all sessions in {projectName}
+      </button>
+    </div>
+  );
+}
+
 // Depth → left-border accent color
 const depthBorderColor = (depth: number, isSidechain?: boolean): string => {
   if (depth === 0) return "#9B72EF";          // root — purple
@@ -348,6 +383,8 @@ export default function Sidebar() {
   const setSidebarWidth = useStore((s) => s.setSidebarWidth);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const setSidebarTab = useStore((s) => s.setSidebarTab);
+  const selectedProject = useStore((s) => s.selectedProject);
+  const setSelectedProject = useStore((s) => s.setSelectedProject);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -359,12 +396,12 @@ export default function Sidebar() {
   const [ftLoading, setFtLoading] = useState(false);
   const [ftActive, setFtActive] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; session: SessionInfo } | null>(null);
+  const [projectCtxMenu, setProjectCtxMenu] = useState<{ x: number; y: number; projectName: string; sessions: SessionInfo[] } | null>(null);
   // Collapsed team groups: key = `${parentId}::${teamName}`
   const [collapsedTeams, setCollapsedTeams] = useState<Set<string>>(new Set());
-  // Project grouping toggle — persisted in localStorage
-  const [groupByProject, setGroupByProject] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("ldt:groupByProject") === "true";
+  const [providersExpanded, setProvidersExpanded] = useState<boolean>(() => {
+    // Start expanded if any provider is filtered
+    return Object.values(sourceFilters).some(v => v === false);
   });
   // Collapsed project groups
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set());
@@ -382,14 +419,6 @@ export default function Sidebar() {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      return next;
-    });
-  }, []);
-
-  const toggleGroupByProject = useCallback(() => {
-    setGroupByProject(prev => {
-      const next = !prev;
-      localStorage.setItem("ldt:groupByProject", String(next));
       return next;
     });
   }, []);
@@ -502,8 +531,9 @@ export default function Sidebar() {
   const handleSelect = useCallback(
     (id: string) => {
       setCurrentSession(id);
+      setSelectedProject(null);
     },
-    [setCurrentSession]
+    [setCurrentSession, setSelectedProject]
   );
 
   const handleContextMenu = useCallback(
@@ -692,51 +722,61 @@ export default function Sidebar() {
           <span className="search-kbd">&#8984;K</span>
         </div>
 
-        <div className="source-filters">
-          {srcBadges.map(({ key, label }) => {
-            const isActive = sourceFilters[key] !== false;
-            const color = sourceColors[key] || "var(--text-2)";
-            return (
-              <label key={key} className="source-filter">
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={() => toggleSourceFilter(key)}
-                />
-                <span
-                  className={`source-filter-label ${isActive ? "active" : "inactive"}`}
-                  data-source={key}
-                  style={isActive ? { background: `color-mix(in srgb, ${color} 15%, transparent)`, color, borderColor: `color-mix(in srgb, ${color} 25%, transparent)` } : undefined}
-                >
-                  <span className="source-dot" style={{ background: color }} />
-                  {label}
-                </span>
-              </label>
-            );
-          })}
-          {srcBadges.some(({ key }) => sourceFilters[key] === false) && (
-            <button
-              className="source-filter-clear"
-              title="Show all sources"
-              onClick={() => srcBadges.forEach(({ key }) => { if (sourceFilters[key] === false) toggleSourceFilter(key); })}
-            >
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-                <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </button>
-          )}
+        {/* Collapsible providers section */}
+        <div className="providers-section">
           <button
-            className={`project-group-toggle${groupByProject ? " active" : ""}`}
-            onClick={toggleGroupByProject}
-            title={groupByProject ? "Disable project grouping" : "Group sessions by project"}
+            className="providers-toggle"
+            onClick={() => setProvidersExpanded(p => !p)}
           >
-            <svg width="10" height="10" viewBox="0 0 14 14" fill="none">
-              <path d="M1 4a1 1 0 011-1h3l1.5 1.5H12a1 1 0 011 1V11a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"
-                stroke="currentColor" strokeWidth="1.2" fill={groupByProject ? "rgba(155,114,239,0.15)" : "none"}/>
+            <svg
+              width="8" height="8" viewBox="0 0 8 8" fill="none"
+              style={{ transform: providersExpanded ? "rotate(0deg)" : "rotate(-90deg)", transition: "transform 0.15s", flexShrink: 0 }}
+            >
+              <path d="M1 2.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
-            project
+            <span>Providers</span>
+            {srcBadges.some(({ key }) => sourceFilters[key] === false) && (
+              <span className="providers-filtered-dot" />
+            )}
           </button>
+          {providersExpanded && (
+            <div className="source-filters">
+              {srcBadges.map(({ key, label }) => {
+                const isActive = sourceFilters[key] !== false;
+                const color = sourceColors[key] || "var(--text-2)";
+                return (
+                  <label key={key} className="source-filter">
+                    <input
+                      type="checkbox"
+                      checked={isActive}
+                      onChange={() => toggleSourceFilter(key)}
+                    />
+                    <span
+                      className={`source-filter-label ${isActive ? "active" : "inactive"}`}
+                      data-source={key}
+                      style={isActive ? { background: `color-mix(in srgb, ${color} 15%, transparent)`, color, borderColor: `color-mix(in srgb, ${color} 25%, transparent)` } : undefined}
+                    >
+                      <span className="source-dot" style={{ background: color }} />
+                      {label}
+                    </span>
+                  </label>
+                );
+              })}
+              {srcBadges.some(({ key }) => sourceFilters[key] === false) && (
+                <button
+                  className="source-filter-clear"
+                  title="Show all sources"
+                  onClick={() => srcBadges.forEach(({ key }) => { if (sourceFilters[key] === false) toggleSourceFilter(key); })}
+                >
+                  <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                    <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          )}
         </div>
+        <div className="providers-separator" />
 
         {/* Browse / Starred / Pinned / Archived / Analytics tabs */}
         <div className="sidebar-tabs">
@@ -997,7 +1037,7 @@ export default function Sidebar() {
             };
 
             // Project grouping mode
-            if (groupByProject && sidebarTab === "browse") {
+            if (sidebarTab === "browse") {
               const projectMap = new Map<string, SessionInfo[]>();
               for (const s of rootSessions) {
                 const cwdBase = s.cwd ? (s.cwd.split("/").filter(Boolean).pop() || "other") : "other";
@@ -1024,23 +1064,34 @@ export default function Sidebar() {
                     return (
                       <div key={projectName} className="project-group">
                         <button
-                          className="project-group-header"
-                          onClick={() => toggleProjectCollapsed(projectName)}
+                          className={`project-header-row${selectedProject === projectName ? " project-selected" : ""}`}
+                          onClick={() => {
+                            if (selectedProject === projectName) {
+                              setSelectedProject(null);
+                            } else {
+                              setSelectedProject(projectName);
+                            }
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setProjectCtxMenu({ x: e.clientX, y: e.clientY, projectName, sessions: projectSessions });
+                          }}
                         >
                           <svg width="11" height="11" viewBox="0 0 14 14" fill="none" style={{ flexShrink: 0 }}>
                             <path d="M1 4a1 1 0 011-1h3l1.5 1.5H12a1 1 0 011 1V11a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"
-                              stroke="#9B72EF" strokeWidth="1.2" fill="rgba(155,114,239,0.1)"/>
+                              stroke="currentColor" strokeWidth="1.2" fill="none"/>
                           </svg>
                           <svg
                             width="7" height="7" viewBox="0 0 8 8" fill="none"
                             style={{ transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.15s", flexShrink: 0 }}
+                            onClick={(e) => { e.stopPropagation(); toggleProjectCollapsed(projectName); }}
                           >
                             <path d="M1 2.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
                           </svg>
-                          <span className="project-group-name">{projectName}</span>
-                          <span className="project-group-count">{projectSessions.length}</span>
+                          <span className="project-header-name">{projectName}</span>
+                          <span className="project-header-count">{projectSessions.length}</span>
                           {lastActive > 0 && (
-                            <span className="project-group-time">{relativeTime(lastActive)}</span>
+                            <span className="project-header-time">{relativeTime(lastActive)}</span>
                           )}
                         </button>
                         {!isCollapsed && projectSessions.map(s => renderSessionWithChildren(s))}
@@ -1071,6 +1122,39 @@ export default function Sidebar() {
           onDelete={handleDelete}
         />
       )}
+
+      {/* Project context menu */}
+      {projectCtxMenu && (() => {
+        const { x, y, projectName: pName, sessions: pSessions } = projectCtxMenu;
+        return (
+          <ProjectContextMenu
+            x={x} y={y} projectName={pName} sessions={pSessions}
+            onClose={() => setProjectCtxMenu(null)}
+            onSelectAll={() => {
+              const ids = new Set(pSessions.map(s => s.sessionId));
+              setSelectedIds(prev => new Set([...prev, ...ids]));
+              setProjectCtxMenu(null);
+            }}
+            onDeleteAll={() => {
+              deleteSessions(pSessions.map(s => s.sessionId));
+              setSelectedIds(new Set());
+              setProjectCtxMenu(null);
+            }}
+            onExpandAll={() => {
+              for (const s of pSessions) {
+                if (!expandedGroups.has(s.sessionId)) toggleGroupExpanded(s.sessionId);
+              }
+              setProjectCtxMenu(null);
+            }}
+            onCollapseAll={() => {
+              for (const s of pSessions) {
+                if (expandedGroups.has(s.sessionId)) toggleGroupExpanded(s.sessionId);
+              }
+              setProjectCtxMenu(null);
+            }}
+          />
+        );
+      })()}
 
       {/* Bulk action bar */}
       {selectedIds.size > 0 && (
@@ -1128,12 +1212,17 @@ export default function Sidebar() {
           <button
             className="sidebar-footer-btn sidebar-footer-btn-icon"
             title="Select all empty sessions (0 messages)"
-            onClick={() => {
+            onClick={(e) => {
               const emptyIds = new Set(
                 filteredSessions
                   .filter(s => (s.messageCount || 0) === 0)
                   .map(s => s.sessionId)
               );
+              if (emptyIds.size === 0) {
+                const btn = e.currentTarget;
+                btn.title = "No empty sessions found";
+                setTimeout(() => { btn.title = "Select all empty sessions (0 messages)"; }, 2000);
+              }
               setSelectedIds(emptyIds);
             }}
           >

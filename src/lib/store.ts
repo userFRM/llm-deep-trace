@@ -47,6 +47,7 @@ interface AppState {
   hiddenBlockTypes: Set<BlockCategory>;
   starredSessionIds: Set<string>;
   pinnedBlocks: Record<string, PinnedBlock[]>;
+  selectedProject: string | null;
 
   setSessions: (sessions: SessionInfo[]) => void;
   setCurrentSession: (id: string | null) => void;
@@ -81,6 +82,7 @@ interface AppState {
   toggleHiddenBlockType: (cat: BlockCategory) => void;
   toggleStarred: (sessionId: string) => void;
   togglePinBlock: (sessionId: string, block: PinnedBlock) => void;
+  setSelectedProject: (key: string | null) => void;
   initFromLocalStorage: () => void;
   applyFilter: () => void;
 }
@@ -294,6 +296,7 @@ export const useStore = create<AppState>((set, get) => ({
   hiddenBlockTypes: new Set<BlockCategory>(),
   starredSessionIds: new Set<string>(),
   pinnedBlocks: {},
+  selectedProject: null,
 
   setSessions: (sessions) => {
     // Filter out tombstoned sessions — SSE must not resurrect deleted sessions
@@ -470,7 +473,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   setTreePanelWidth: (w) => {
-    const clamped = Math.max(240, Math.min(600, w));
+    const clamped = Math.max(280, Math.min(600, w));
     set({ treePanelWidth: clamped });
     try {
       localStorage.setItem("llm-deep-trace-tree-w", String(clamped));
@@ -586,6 +589,7 @@ export const useStore = create<AppState>((set, get) => ({
     saveStarred(next);
     get().applyFilter();
   },
+  setSelectedProject: (key) => set({ selectedProject: key }),
   togglePinBlock: (sessionId, block) => {
     const current = get().pinnedBlocks;
     const arr = [...(current[sessionId] || [])];

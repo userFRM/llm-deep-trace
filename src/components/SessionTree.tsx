@@ -596,21 +596,132 @@ interface SessionTreeProps {
   highlightSessionId?: string;
   allSessions: SessionInfo[];
   activeSessions?: Set<string>;
+  selectedProject?: string | null;
   onScrollToMessage: (idx: number) => void;
   onNavigateSession: (keyOrId: string) => void;
   onClose: () => void;
 }
 
 export default function SessionTree({
-  allSessions, activeSessions, highlightSessionId, onNavigateSession, onClose,
+  allSessions, activeSessions, highlightSessionId, selectedProject, onNavigateSession, onClose,
+  sessionLabel: sessLabel,
 }: SessionTreeProps) {
   const resetViewRef = useRef<(() => void) | null>(null);
   const activeSet = useMemo(() => activeSessions || new Set<string>(), [activeSessions]);
 
+  // Dynamic scoping: filter sessions based on selectedProject or currentSessionId
+  const scopedSessions = useMemo(() => {
+    if (selectedProject) {
+      // Show all sessions in this project (roots + their full subtrees)
+      const byId = new Map(allSessions.map(s => [s.sessionId, s]));
+      const inProject = new Set<string>();
+      // Find roots in this project
+      for (const s of allSessions) {
+        const key = s.cwd ? (s.cwd.split("/").filter(Boolean).pop() || "other") : "other";
+        if (key === selectedProject) inProject.add(s.sessionId);
+      }
+      // Add all descendants
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const s of allSessions) {
+          if (!inProject.has(s.sessionId) && s.parentSessionId && inProject.has(s.parentSessionId)) {
+            inProject.add(s.sessionId);
+            changed = true;
+          }
+        }
+      }
+      return allSessions.filter(s => inProject.has(s.sessionId));
+    }
+    if (highlightSessionId) {
+      // Current behavior — show the session's cluster
+      const byId = new Map(allSessions.map(s => [s.sessionId, s]));
+      const cluster = new Set<string>();
+      const current = byId.get(highlightSessionId);
+      if (current) {
+        // Find root of the current session
+        let root = current;
+        while (root.parentSessionId && byId.has(root.parentSessionId)) {
+          root = byId.get(root.parentSessionId)!;
+        }
+        // Add root + all descendants
+        cluster.add(root.sessionId);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const s of allSessions) {
+            if (!cluster.has(s.sessionId) && s.parentSessionId && cluster.has(s.parentSessionId)) {
+              cluster.add(s.sessionId);
+              changed = true;
+            }
+          }
+        }
+        // Add siblings (other roots in same project)
+        const rootKey = root.cwd ? (root.cwd.split("/").filter(Boolean).pop() || "other") : "other";
+        for (const s of allSessions) {
+          if (!s.parentSessionId || !byId.has(s.parentSessionId)) {
+            const sKey = s.cwd ? (s.cwd.split("/").filter(Boolean).pop() || "other") : "other";
+            if (sKey === rootKey) cluster.add(s.sessionId);
+          }
+        }
+        // Add 8 recent context roots
+        const recentRoots = allSessions
+          .filter(s => !s.parentSessionId || !byId.has(s.parentSessionId))
+          .sort((a, b) => b.lastUpdated - a.lastUpdated)
+          .slice(0, 8);
+        for (const s of recentRoots) cluster.add(s.sessionId);
+        // Add all descendants of cluster roots
+        changed = true;
+        while (changed) {
+          changed = false;
+          for (const s of allSessions) {
+            if (!cluster.has(s.sessionId) && s.parentSessionId && cluster.has(s.parentSessionId)) {
+              cluster.add(s.sessionId);
+              changed = true;
+            }
+          }
+        }
+        return allSessions.filter(s => cluster.has(s.sessionId));
+      }
+    }
+    // Default: 20 most recent roots + their descendants
+    const byId = new Map(allSessions.map(s => [s.sessionId, s]));
+    const roots = allSessions
+      .filter(s => !s.parentSessionId || !byId.has(s.parentSessionId))
+      .sort((a, b) => b.lastUpdated - a.lastUpdated)
+      .slice(0, 20);
+    const ids = new Set(roots.map(s => s.sessionId));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const s of allSessions) {
+        if (!ids.has(s.sessionId) && s.parentSessionId && ids.has(s.parentSessionId)) {
+          ids.add(s.sessionId);
+          changed = true;
+        }
+      }
+    }
+    return allSessions.filter(s => ids.has(s.sessionId));
+  }, [allSessions, selectedProject, highlightSessionId]);
+
   return (
-    <div className="tree-panel">
+    <div className="tree-panel" style={{ overflow: "hidden", position: "relative" }}>
       <div className="tree-panel-header">
-        <span className="tree-panel-title">Conversation map</span>
+        <span className="tree-panel-title">
+          {selectedProject ? (
+            <>
+              <svg width="11" height="11" viewBox="0 0 14 14" fill="none" style={{ verticalAlign: -1, marginRight: 4 }}>
+                <path d="M1 4a1 1 0 011-1h3l1.5 1.5H12a1 1 0 011 1V11a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"
+                  stroke="currentColor" strokeWidth="1.2" fill="none"/>
+              </svg>
+              {selectedProject}
+            </>
+          ) : highlightSessionId && sessLabel ? (
+            sessLabel.slice(0, 30)
+          ) : (
+            "Conversation map"
+          )}
+        </span>
         <div style={{ display: "flex", gap: 4 }}>
           <button
             className="tree-panel-close"
@@ -634,7 +745,7 @@ export default function SessionTree({
       <div className="tree-panel-body">
         <ReactFlowProvider>
           <InnerFlow
-            sessions={allSessions}
+            sessions={scopedSessions}
             activeSessions={activeSet}
             currentSessionId={highlightSessionId || null}
             onNavigateSession={onNavigateSession}

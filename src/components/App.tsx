@@ -30,6 +30,7 @@ export default function App() {
   const activeSessions = useStore((s) => s.activeSessions);
   const setMessages = useStore((s) => s.setMessages);
   const sidebarTab = useStore((s) => s.sidebarTab);
+  const selectedProject = useStore((s) => s.selectedProject);
 
   const treeDragging = useRef(false);
   const sessionsRef = useRef(sessions);
@@ -232,6 +233,7 @@ export default function App() {
               highlightSessionId={currentSessionId ?? undefined}
               allSessions={sessions}
               activeSessions={activeSessionSet}
+              selectedProject={selectedProject}
               onScrollToMessage={handleScrollToMessage}
               onNavigateSession={handleNavigateSession}
               onClose={handleCloseTree}

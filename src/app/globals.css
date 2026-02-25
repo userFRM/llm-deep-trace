@@ -1755,7 +1755,7 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
 
 .subagent-badge {
   font-size: 9px;
-  font-family: var(--mono);
+  font-family: var(--sans);
   color: var(--accent);
   background: var(--accent-dim);
   border: 1px solid var(--accent-border);
@@ -1767,7 +1767,7 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
 
 .plan-badge {
   font-size: 9px;
-  font-family: var(--mono);
+  font-family: var(--sans);
   color: #22C55E;
   background: rgba(34,197,94,0.08);
   border: 1px solid rgba(34,197,94,0.25);
@@ -1798,7 +1798,7 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   padding: 5px 8px 4px 8px;
   color: var(--text-3);
   font-size: 10px;
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-weight: 600;
   letter-spacing: 0.03em;
   cursor: pointer;
@@ -1839,7 +1839,7 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
 .team-group-msgs {
   font-size: 9px;
   color: var(--text-3);
-  font-family: var(--mono);
+  font-family: var(--sans);
   flex-shrink: 0;
   opacity: 0.7;
 }
@@ -1879,83 +1879,108 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
 
 /* ── Project grouping ─────────────── */
 
-.project-group-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 7px 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-3);
-  font-size: 10px;
-  font-family: var(--mono);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.project-group-toggle:hover {
-  border-color: #9B72EF;
-  color: #9B72EF;
-}
-
-.project-group-toggle.active {
-  border-color: #9B72EF;
-  color: #9B72EF;
-  background: rgba(155,114,239,0.08);
-}
-
 .project-group {
   margin-bottom: 1px;
 }
 
-.project-group-header {
+/* Project header row — new clickable/selectable header */
+.project-header-row {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 10px 5px 12px;
+  padding: 5px 10px 5px 12px;
   color: var(--text-2);
   font-size: 11px;
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
   border: none;
-  background: rgba(155,114,239,0.04);
+  background: rgba(255,255,255,0.02);
   width: 100%;
   text-align: left;
   border-bottom: 1px solid var(--border);
+  border-left: 2px solid transparent;
+  transition: background 0.12s, border-color 0.12s;
 }
 
-.project-group-header:hover {
-  background: rgba(155,114,239,0.08);
+.project-header-row:hover {
+  background: var(--raised);
 }
 
-.project-group-name {
+.project-header-row.project-selected {
+  border-left-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.project-header-name {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #9B72EF;
+  font-family: var(--sans);
+  color: var(--text-1);
   opacity: 0.9;
 }
 
-.project-group-count {
+.project-header-count {
   background: rgba(155,114,239,0.12);
   color: #9B72EF;
   border-radius: 8px;
   padding: 0 5px;
   font-size: 9px;
+  font-family: var(--sans);
   font-weight: 700;
   flex-shrink: 0;
 }
 
-.project-group-time {
+.project-header-time {
   font-size: 9px;
   color: var(--text-3);
   font-family: var(--mono);
   flex-shrink: 0;
   opacity: 0.6;
+}
+
+/* ── Collapsible providers section ── */
+
+.providers-section {
+  padding: 0;
+}
+
+.providers-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-3);
+  background: none;
+  border: none;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: color 0.12s;
+}
+
+.providers-toggle:hover {
+  color: var(--text-2);
+}
+
+.providers-filtered-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.providers-separator {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0;
 }
 
 .team-badge {
@@ -2152,6 +2177,10 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   background: var(--bg);
   border-left: 1px solid var(--border);
   animation: slideInRight 0.2s ease;
+  overflow: hidden;
+  position: relative;
+  min-width: 280px;
+  max-width: 60vw;
 }
 
 @keyframes slideInRight {
@@ -2167,6 +2196,9 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .tree-panel-title {
@@ -3318,6 +3350,8 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   flex-shrink: 0;
   display: flex;
   animation: slideInRight 0.2s ease;
+  min-width: 280px;
+  max-width: 60vw;
 }
 
 .tree-resize-handle {
