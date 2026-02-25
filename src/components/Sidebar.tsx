@@ -133,9 +133,18 @@ function ContextMenu({
   );
 }
 
+// Depth → left-border accent color
+const depthBorderColor = (depth: number, isSidechain?: boolean): string => {
+  if (depth === 0) return "#9B72EF";          // root — purple
+  if (isSidechain) return "#F59E0B";           // team member — amber
+  if (depth === 1) return "#3B82F6";           // direct subagent — blue
+  return "#64748B";                            // grand-subagent — muted slate
+};
+
 function SessionItem({
   session,
   isSubagent,
+  depth = 0,
   childCount,
   hasSubagents,
   isExpanded,
@@ -155,6 +164,7 @@ function SessionItem({
 }: {
   session: SessionInfo;
   isSubagent: boolean;
+  depth?: number;
   childCount: number;
   hasSubagents: boolean;
   isExpanded: boolean;
@@ -182,20 +192,22 @@ function SessionItem({
     ? "active"
     : "inactive";
   const preview = cleanPreview(session.preview || "");
-
   const duration = sessionDuration(session.startedAt, session.lastUpdated);
+  const accentColor = depthBorderColor(depth, session.isSidechain);
 
-  let cls = "session-item";
+  let cls = `session-item depth-${depth}`;
   if (isSelected) cls += " selected";
   if (isChecked) cls += " si-checked";
   if (isKeyboardFocused) cls += " kb-focused";
   if (isSubagent) cls += " subagent";
+  if (session.isSidechain) cls += " sidechain";
   if (compact) cls += " compact";
   if (isArchived) cls += " archived";
 
   return (
     <div
       className={cls}
+      style={{ borderLeftColor: accentColor }}
       onClick={() => {
         onSelect(session.sessionId);
         if (childCount > 0) onToggleExpand(session.sessionId);
@@ -203,7 +215,7 @@ function SessionItem({
       onContextMenu={(e) => onContextMenu(e, session)}
     >
       <div className="session-row">
-        {childCount > 0 && (
+        {childCount > 0 ? (
           <button
             className="expand-btn"
             onClick={(e) => {
@@ -216,27 +228,48 @@ function SessionItem({
               <ChevronSvg />
             </span>
           </button>
+        ) : (
+          // Placeholder to keep label alignment consistent
+          depth > 0 && <span className="expand-placeholder" />
         )}
-        <div className={`session-dot ${dotCls}`} />
-        <span className={`session-label ${isSubagent ? "sub" : ""}`}>
-          {label}
-        </span>
+        <div className={`session-dot ${dotCls}`}
+          style={depth > 0 ? { background: accentColor, opacity: depth > 1 ? 0.7 : 1 } : undefined} />
+        <div className="session-label-block">
+          <span className={`session-label ${isSubagent ? "sub" : ""}`} title={label}>
+            {label}
+          </span>
+          {/* Task preview for sub-sessions — shows what the agent was doing */}
+          {isSubagent && preview && (
+            <span className="session-task-preview" title={preview}>{preview}</span>
+          )}
+        </div>
         {isLive && <span className="live-badge-small">live</span>}
         {hasSubagents && <BotSvg />}
-        {isSubagent && session.isSidechain && (
-          <span className="subagent-badge team-badge">team</span>
+        {/* Session type badge */}
+        {depth === 0 && isPlanSession(session) && <span className="plan-badge">plan</span>}
+        {session.isSidechain && <span className="subagent-badge team-badge">team</span>}
+        {isSubagent && !session.isSidechain && depth === 1 && (
+          <span className="subagent-badge">agent</span>
         )}
-        {isSubagent && !session.isSidechain && (
-          <span className="subagent-badge">subagent</span>
+        {isSubagent && !session.isSidechain && depth > 1 && (
+          <span className="subagent-badge depth-badge">sub</span>
         )}
-        {!isSubagent && isPlanSession(session) && <span className="plan-badge">plan</span>}
-        {/* Message count pill — always visible */}
+        {/* Message count */}
         {(session.messageCount || 0) > 0 ? (
           <span className="msg-count-pill" title={`${session.messageCount} messages`}>
             {session.messageCount}
           </span>
         ) : (
           <span className="msg-count-pill msg-count-empty" title="No messages">0</span>
+        )}
+        {/* Compaction warning icon (only if compacted) */}
+        {session.compactionCount > 0 && (
+          <span className="compaction-icon" title={`Compacted ${session.compactionCount}×`}>
+            <svg width="9" height="9" viewBox="0 0 14 14" fill="none">
+              <path d="M7 2v6M7 10v2" stroke="#F59E0B" strokeWidth="1.6" strokeLinecap="round"/>
+              <circle cx="7" cy="7" r="6" stroke="#F59E0B" strokeWidth="1.2"/>
+            </svg>
+          </span>
         )}
         <button
           className={`star-btn ${isStarred ? "starred" : ""}`}
@@ -250,17 +283,12 @@ function SessionItem({
             }
           </svg>
         </button>
-        <span className="session-time">
-          {relativeTime(session.lastUpdated)}
-        </span>
-        {/* Checkbox — right side, visible on hover or when any row is checked */}
+        <span className="session-time">{relativeTime(session.lastUpdated)}</span>
+        {/* Checkbox — right side */}
         <button
           className={`si-check-btn${isChecked ? " si-check-on" : ""}${anyChecked ? " si-check-visible" : ""}`}
           title={isChecked ? "Deselect" : "Select"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onCheck(session.sessionId, e.shiftKey);
-          }}
+          onClick={(e) => { e.stopPropagation(); onCheck(session.sessionId, e.shiftKey); }}
         >
           {isChecked
             ? <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="3" fill="#9B72EF"/><path d="M4 7l2 2 4-4" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
@@ -268,7 +296,7 @@ function SessionItem({
           }
         </button>
       </div>
-      {!compact && (
+      {!compact && depth === 0 && (
         <div className="session-meta">
           <span className="session-source" style={{ color: sourceColors[src] || "var(--text-2)" }}>
             {src}
@@ -282,20 +310,12 @@ function SessionItem({
               {" "}{duration}
             </span>
           )}
-          {session.compactionCount > 0 && (
-            <span className="session-msgs" title={`${session.compactionCount} compactions`}>
-              {session.compactionCount}&times; compacted
-            </span>
-          )}
           {childCount > 0 && (
             <span className="subagent-count-badge">
-              {childCount} subagent{childCount !== 1 ? "s" : ""}
+              {childCount} agent{childCount !== 1 ? "s" : ""}
             </span>
           )}
         </div>
-      )}
-      {!compact && preview && (
-        <div className="session-preview">{preview}</div>
       )}
     </div>
   );
@@ -770,6 +790,7 @@ export default function Sidebar() {
                   <SessionItem
                     session={s}
                     isSubagent={false}
+                    depth={0}
                     childCount={children.length}
                     hasSubagents={hasSubagentsSet.has(s.sessionId)}
                     isExpanded={isExpanded}
@@ -788,67 +809,95 @@ export default function Sidebar() {
                     onCheck={handleCheck}
                   />
                   {children.length > 0 && isExpanded && (() => {
-                    // Group children by teamName
+                    // Group children: sidechain → by teamName, non-sidechain → direct
                     const teamGroups = new Map<string, typeof children>();
                     const ungrouped: typeof children = [];
                     for (const c of children) {
-                      const tn = c.teamName;
-                      if (tn) {
-                        if (!teamGroups.has(tn)) teamGroups.set(tn, []);
-                        teamGroups.get(tn)!.push(c);
+                      if (c.isSidechain && c.teamName) {
+                        if (!teamGroups.has(c.teamName)) teamGroups.set(c.teamName, []);
+                        teamGroups.get(c.teamName)!.push(c);
                       } else {
                         ungrouped.push(c);
                       }
                     }
                     const hasTeams = teamGroups.size > 0;
 
-                    const renderChild = (c: typeof children[0]) => (
-                      <SessionItem
-                        key={c.sessionId}
-                        session={c}
-                        isSubagent={true}
-                        childCount={0}
-                        hasSubagents={hasSubagentsSet.has(c.sessionId)}
-                        isExpanded={false}
-                        isSelected={currentSessionId === c.sessionId}
-                        isChecked={selectedIds.has(c.sessionId)}
-                        anyChecked={selectedIds.size > 0}
-                        isKeyboardFocused={false}
-                        isLive={activeSessions.has(c.sessionId)}
-                        isArchived={archivedSessionIds.has(c.sessionId)}
-                        isStarred={starredSessionIds.has(c.sessionId)}
-                        compact={compactSidebar}
-                        onSelect={handleSelect}
-                        onToggleExpand={toggleGroupExpanded}
-                        onContextMenu={handleContextMenu}
-                        onToggleStar={toggleStarred}
-                        onCheck={handleCheck}
-                      />
-                    );
+                    // Recursive: renders a session + any of its children (grand-subagents etc.)
+                    const renderChild = (c: typeof children[0], depth: number): React.ReactNode => {
+                      const grandChildren = childrenOf.get(c.sessionId) || [];
+                      const isChildExpanded = expandedGroups.has(c.sessionId);
+                      return (
+                        <div key={c.sessionId}>
+                          <SessionItem
+                            session={c}
+                            isSubagent={true}
+                            depth={depth}
+                            childCount={grandChildren.length}
+                            hasSubagents={hasSubagentsSet.has(c.sessionId)}
+                            isExpanded={isChildExpanded}
+                            isSelected={currentSessionId === c.sessionId}
+                            isChecked={selectedIds.has(c.sessionId)}
+                            anyChecked={selectedIds.size > 0}
+                            isKeyboardFocused={false}
+                            isLive={activeSessions.has(c.sessionId)}
+                            isArchived={archivedSessionIds.has(c.sessionId)}
+                            isStarred={starredSessionIds.has(c.sessionId)}
+                            compact={compactSidebar}
+                            onSelect={handleSelect}
+                            onToggleExpand={toggleGroupExpanded}
+                            onContextMenu={handleContextMenu}
+                            onToggleStar={toggleStarred}
+                            onCheck={handleCheck}
+                          />
+                          {grandChildren.length > 0 && isChildExpanded && (
+                            <div className="subagent-children grand-children">
+                              {grandChildren.map(gc => renderChild(gc, depth + 1))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    };
 
                     const renderTeamGroup = (groupName: string, members: typeof children, isDirectGroup = false) => {
                       const teamKey = `${s.sessionId}::${groupName}`;
                       const isCollapsed = collapsedTeams.has(teamKey);
-                      const hasActive = members.some(c => currentSessionId === c.sessionId);
+                      const hasActive = members.some(c =>
+                        currentSessionId === c.sessionId ||
+                        (childrenOf.get(c.sessionId) || []).some(gc => currentSessionId === gc.sessionId)
+                      );
+                      // Team stats
+                      const totalMsgs = members.reduce((sum, m) => sum + (m.messageCount || 0), 0);
+                      const lastTs = Math.max(...members.map(m => m.lastUpdated || 0));
                       return (
                         <div key={groupName} className={`team-group${isDirectGroup ? " team-group-direct" : ""}`}>
                           <button
                             className={`team-group-header${hasActive ? " has-active" : ""}`}
                             onClick={() => toggleTeam(s.sessionId, groupName)}
                           >
+                            {/* Folder icon */}
+                            <svg width="10" height="10" viewBox="0 0 14 14" fill="none" style={{ flexShrink: 0 }}>
+                              <path d="M1 4a1 1 0 011-1h3l1.5 1.5H12a1 1 0 011 1V11a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"
+                                stroke="#F59E0B" strokeWidth="1.2" fill="rgba(245,158,11,0.1)"/>
+                            </svg>
                             <svg
-                              width="8" height="8" viewBox="0 0 8 8" fill="none"
+                              width="7" height="7" viewBox="0 0 8 8" fill="none"
                               style={{ transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.15s", flexShrink: 0 }}
                             >
                               <path d="M1 2.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
                             </svg>
                             <span className="team-group-name">{groupName}</span>
                             <span className="team-group-count">{members.length}</span>
+                            {totalMsgs > 0 && (
+                              <span className="team-group-msgs" title={`${totalMsgs} total messages`}>{totalMsgs} msgs</span>
+                            )}
+                            {lastTs > 0 && (
+                              <span className="team-group-time">{relativeTime(lastTs)}</span>
+                            )}
                             {hasActive && <span className="team-group-active-dot" />}
                           </button>
                           {!isCollapsed && (
                             <div className="team-group-members">
-                              {members.map(renderChild)}
+                              {members.map(m => renderChild(m, 2))}
                             </div>
                           )}
                         </div>
@@ -861,7 +910,7 @@ export default function Sidebar() {
                           renderTeamGroup(teamName, members)
                         )}
                         {ungrouped.length > 0 && hasTeams && renderTeamGroup("direct", ungrouped, true)}
-                        {ungrouped.length > 0 && !hasTeams && ungrouped.map(renderChild)}
+                        {ungrouped.length > 0 && !hasTeams && ungrouped.map(c => renderChild(c, 1))}
                       </div>
                     );
                   })()}

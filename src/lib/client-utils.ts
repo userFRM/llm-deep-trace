@@ -255,6 +255,76 @@ export function channelIcon(ch: string): string {
   return "";
 }
 
+/** Strip XML tags, CDATA, and noise from text (shared by label + preview) */
+function stripXmlNoise(t: string): string {
+  return t
+    // XML self-closing tags like <task-notification ... />
+    .replace(/<[a-z][\w-]*\s[^>]*\/>\s*/gi, "")
+    // Full XML blocks: <tag ...>content</tag> for known noisy tags
+    .replace(/<(task-notification|teammate-message|search_quality_reflection|parameter|antml:[\w-]+|system-reminder|context|environment_details)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    // Remaining XML open/close tags with attributes
+    .replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?\s*>/gi, "")
+    // CDATA wrappers
+    .replace(/<!\[CDATA\[|\]\]>/g, "");
+}
+
+/** Strip noise prefixes (timestamps, system tags, XML) from a candidate label string */
+function stripLabelNoise(t: string): string {
+  return stripXmlNoise(t)
+    // OpenClaw timestamp prefix [Thu 2026-02-19 16:02 GMT+1]
+    .replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}[^\]]*\]\s*/i, "")
+    // [media attached: ...]
+    .replace(/^\[media attached:[^\]]*\]\s*/i, "")
+    // System: [...]
+    .replace(/^System:\s*\[[^\]]*\]\s*/i, "")
+    // Markdown bold/italic
+    .replace(/\*{1,2}(.+?)\*{1,2}/g, "$1")
+    // Markdown headers
+    .replace(/^#{1,6}\s+/gm, "")
+    // Collapse whitespace
+    .replace(/\s{2,}/g, " ")
+    .replace(/\n+/g, " ")
+    .trim();
+}
+
+/** Return true if a candidate label is meaningful (not a hash, UUID, or very short noise) */
+function isMeaningfulLabel(s: string): boolean {
+  if (!s || s.length < 3) return false;
+  // Pure hex/uuid — not meaningful
+  if (/^[0-9a-f-]{8,}$/i.test(s)) return false;
+  // Looks like a bare session ID
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s)) return false;
+  // Only digits/punctuation
+  if (/^[\d\s_./-]+$/.test(s)) return false;
+  return true;
+}
+
+/** Extract first meaningful sentence (up to maxLen chars) from a text block */
+function extractFirstSentence(text: string, maxLen = 80): string {
+  const cleaned = stripLabelNoise(text);
+  if (!cleaned) return "";
+  // Try to find the first sentence boundary
+  const sentenceEnd = cleaned.search(/[.!?]\s|[.!?]$/);
+  if (sentenceEnd > 0 && sentenceEnd < maxLen) {
+    return cleaned.slice(0, sentenceEnd + 1);
+  }
+  // Truncate at word boundary
+  if (cleaned.length <= maxLen) return cleaned;
+  const truncated = cleaned.slice(0, maxLen);
+  const lastSpace = truncated.lastIndexOf(" ");
+  return (lastSpace > maxLen * 0.4 ? truncated.slice(0, lastSpace) : truncated) + "\u2026";
+}
+
+/** Strip leading cwd-basename prefix like "gamma: " or "ldt-agent-c: " from a label */
+function stripCwdPrefix(text: string, cwd?: string): string {
+  if (!cwd || !text) return text;
+  const base = cwd.split("/").filter(Boolean).pop();
+  if (!base) return text;
+  // Strip "basename: " or "basename — " at the start
+  const re = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[:—–-]\\s*`, "i");
+  return text.replace(re, "");
+}
+
 export function sessionLabel(s: {
   key: string;
   label?: string;
@@ -266,20 +336,29 @@ export function sessionLabel(s: {
   isSubagent?: boolean;
 }): string {
   const src = s.source || "kova";
+  const cwdBase = s.cwd ? (s.cwd.split("/").filter(Boolean).pop() || "") : "";
 
-  // Strip OpenClaw timestamp prefix from any string
-  const stripTs = (t: string) => t
-    .replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}[^\]]*\]\s*/i, "")
-    .replace(/^\[media attached:[^\]]*\]\s*/i, "")
-    .replace(/^System:\s*\[[^\]]*\]\s*/i, "")
-    .trim();
+  /** Clean a candidate label: strip XML noise, cwd prefix, then check if meaningful */
+  const cleanLabel = (raw: string): string => {
+    const stripped = stripCwdPrefix(stripLabelNoise(raw), s.cwd);
+    return isMeaningfulLabel(stripped) ? stripped.slice(0, 80) : "";
+  };
 
-  // Kova/OpenClaw sessions
+  /** Check if raw string looks like a bare session ID */
+  const looksLikeSessionId = (raw: string): boolean =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(raw.trim());
+
+  // --- Kova/OpenClaw sessions ---
   if (src === "kova") {
     if (s.key === "agent:main:main") return "main session";
-    if (s.title) return stripTs(s.title) || s.title;
-    if (s.label) return stripTs(s.label) || s.label;
-    if (s.preview) return (stripTs(s.preview) || s.preview).slice(0, 60);
+    if (s.title) { const c = cleanLabel(s.title); if (c) return c; }
+    if (s.label && !looksLikeSessionId(s.label)) {
+      const c = cleanLabel(s.label); if (c) return c;
+    }
+    if (s.preview) {
+      const sentence = extractFirstSentence(s.preview);
+      if (isMeaningfulLabel(sentence)) return stripCwdPrefix(sentence, s.cwd);
+    }
     if (s.key) {
       const parts = s.key.split(":");
       if (parts.length > 2) return parts.slice(1).join(":");
@@ -288,38 +367,54 @@ export function sessionLabel(s: {
     return s.sessionId.slice(0, 14) + "\u2026";
   }
 
-  // Claude Code sessions — label is already the clean first user message from the scanner
+  // --- Claude Code sessions ---
   if (src === "claude") {
     if (s.isSubagent) {
-      // Subagent label is already set to task summary or session ID in the scanner
-      if (s.label && s.label !== s.sessionId) return s.label;
+      if (s.label && !looksLikeSessionId(s.label)) {
+        const c = cleanLabel(s.label); if (c) return c;
+      }
+      if (s.preview) {
+        const sentence = extractFirstSentence(s.preview, 60);
+        if (isMeaningfulLabel(sentence)) return stripCwdPrefix(sentence, s.cwd);
+      }
       return "subagent " + s.sessionId.slice(0, 8);
     }
-    // For parent sessions, label = clean first user message
-    if (s.label && s.label.length > 2) return s.label;
-    // Fallback: cwd basename
-    if (s.cwd) {
-      const base = s.cwd.split("/").filter(Boolean).pop() || "";
-      if (base) return base;
+    // Label that is just the session ID → skip to preview
+    if (s.label && !looksLikeSessionId(s.label) && s.label.length > 2) {
+      const c = cleanLabel(s.label); if (c) return c;
     }
+    if (s.preview) {
+      const sentence = extractFirstSentence(s.preview);
+      if (isMeaningfulLabel(sentence)) return stripCwdPrefix(sentence, s.cwd);
+    }
+    if (cwdBase) return cwdBase;
     return s.sessionId.slice(0, 14) + "\u2026";
   }
 
-  // Codex sessions
+  // --- Codex sessions ---
   if (src === "codex") {
-    if (s.cwd) {
-      const base = s.cwd.split("/").pop() || s.cwd;
-      if (s.preview) {
-        return `${base}: ${s.preview.slice(0, 40).replace(/\n/g, " ")}`;
+    if (s.preview) {
+      const sentence = extractFirstSentence(s.preview, 60);
+      if (isMeaningfulLabel(sentence)) {
+        const clean = stripCwdPrefix(sentence, s.cwd);
+        return cwdBase ? `${cwdBase}: ${clean}` : clean;
       }
-      return base;
     }
-    if (s.label) return s.label;
+    if (cwdBase) return cwdBase;
+    if (s.label && !looksLikeSessionId(s.label)) {
+      const c = cleanLabel(s.label); if (c) return c;
+    }
     return s.sessionId.slice(0, 14) + "\u2026";
   }
 
-  // Fallback
-  if (s.label) return s.label;
+  // --- Generic fallback for any other source ---
+  if (s.label && !looksLikeSessionId(s.label)) {
+    const c = cleanLabel(s.label); if (c) return c;
+  }
+  if (s.preview) {
+    const sentence = extractFirstSentence(s.preview);
+    if (isMeaningfulLabel(sentence)) return stripCwdPrefix(sentence, s.cwd);
+  }
   if (s.key) {
     const parts = s.key.split(":");
     if (parts.length > 2) return parts.slice(1).join(":");
