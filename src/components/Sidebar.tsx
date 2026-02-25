@@ -207,7 +207,7 @@ function SessionItem({
   return (
     <div
       className={cls}
-      style={{ borderLeftColor: accentColor }}
+      style={{ borderLeftColor: accentColor, "--_accent": accentColor } as React.CSSProperties}
       onClick={() => {
         onSelect(session.sessionId);
         if (childCount > 0) onToggleExpand(session.sessionId);
@@ -248,11 +248,13 @@ function SessionItem({
         {/* Session type badge */}
         {depth === 0 && isPlanSession(session) && <span className="plan-badge">plan</span>}
         {session.isSidechain && <span className="subagent-badge team-badge">team</span>}
-        {isSubagent && !session.isSidechain && depth === 1 && (
-          <span className="subagent-badge">agent</span>
-        )}
-        {isSubagent && !session.isSidechain && depth > 1 && (
-          <span className="subagent-badge depth-badge">sub</span>
+        {/* Source dot for subagents — colored by provider */}
+        {isSubagent && !session.isSidechain && (
+          <span
+            className="session-source-dot"
+            style={{ background: sourceColors[src] || "var(--text-3)" }}
+            title={src}
+          />
         )}
         {/* Message count */}
         {(session.messageCount || 0) > 0 ? (
