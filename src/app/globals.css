@@ -129,16 +129,27 @@ html, body {
 
 .sidebar-footer {
   flex-shrink: 0;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-top: 1px solid var(--border);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
 }
 
 .sidebar-footer-group {
   display: flex;
   gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-footer-right {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .sidebar-footer-btn {
@@ -166,9 +177,8 @@ html, body {
 .sidebar-settings-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 10px;
+  justify-content: center;
+  padding: 5px 7px;
   background: transparent;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -177,6 +187,12 @@ html, body {
   font-size: 11px;
   cursor: pointer;
   transition: all 0.12s;
+  flex-shrink: 0;
+}
+
+/* Select empty button in footer right — don't stretch */
+.sidebar-footer-btn-icon {
+  flex: none !important;
 }
 
 .sidebar-settings-btn:hover {
@@ -2287,7 +2303,7 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   opacity: 0;
   transition: opacity 0.1s;
   padding: 0;
-  margin-right: 2px;
+  margin-left: 4px;
 }
 
 /* Show checkbox on row hover or when any row is checked */
@@ -2467,14 +2483,43 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   flex-shrink: 0;
 }
 
-.gn-sub-label {
+/* Two-line body: task preview + session id */
+.gn-sub-body {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gn-sub-label {
   font-size: 10.5px;
   font-family: var(--sans);
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.3;
+}
+
+/* Subtle session-id line below the task preview */
+.gn-sub-id {
+  font-size: 9px;
+  font-family: var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.7;
+}
+
+/* Right-side flex group: badge + live dot */
+.gn-sub-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .gn-sub-active .gn-sub-label { color: var(--text-1); }
@@ -2535,6 +2580,18 @@ mark.search-hl.current { background: rgba(250, 204, 21, 0.52); }
   background: rgba(245, 158, 11, 0.15);
   border-radius: 3px;
   padding: 1px 4px;
+}
+
+/* Closed/handshake sessions badge on team node */
+.gn-team-closed {
+  font-size: 9px;
+  font-family: var(--sans);
+  color: var(--text-3);
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 4px;
+  opacity: 0.8;
 }
 
 /* ── Project column header ───────────────────────────────────────────────── */

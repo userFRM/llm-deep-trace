@@ -203,20 +203,6 @@ function SessionItem({
       onContextMenu={(e) => onContextMenu(e, session)}
     >
       <div className="session-row">
-        {/* Checkbox — visible on hover or when any row is checked */}
-        <button
-          className={`si-check-btn${isChecked ? " si-check-on" : ""}${anyChecked ? " si-check-visible" : ""}`}
-          title={isChecked ? "Deselect" : "Select"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onCheck(session.sessionId, e.shiftKey);
-          }}
-        >
-          {isChecked
-            ? <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="3" fill="#9B72EF"/><path d="M4 7l2 2 4-4" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            : <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="1.4"/></svg>
-          }
-        </button>
         {childCount > 0 && (
           <button
             className="expand-btn"
@@ -267,6 +253,20 @@ function SessionItem({
         <span className="session-time">
           {relativeTime(session.lastUpdated)}
         </span>
+        {/* Checkbox — right side, visible on hover or when any row is checked */}
+        <button
+          className={`si-check-btn${isChecked ? " si-check-on" : ""}${anyChecked ? " si-check-visible" : ""}`}
+          title={isChecked ? "Deselect" : "Select"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onCheck(session.sessionId, e.shiftKey);
+          }}
+        >
+          {isChecked
+            ? <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="3" fill="#9B72EF"/><path d="M4 7l2 2 4-4" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            : <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="1.4"/></svg>
+          }
+        </button>
       </div>
       {!compact && (
         <div className="session-meta">
@@ -912,6 +912,7 @@ export default function Sidebar() {
 
       {/* Footer: expand/collapse all + settings */}
       <div className="sidebar-footer">
+        {/* Left: expand/collapse */}
         <div className="sidebar-footer-group">
           <button
             className="sidebar-footer-btn"
@@ -935,8 +936,12 @@ export default function Sidebar() {
             </svg>
             <span>collapse all</span>
           </button>
+        </div>
+
+        {/* Right: select empty + settings + agents */}
+        <div className="sidebar-footer-right">
           <button
-            className="sidebar-footer-btn"
+            className="sidebar-footer-btn sidebar-footer-btn-icon"
             title="Select all empty sessions (0 messages)"
             onClick={() => {
               const emptyIds = new Set(
@@ -953,26 +958,24 @@ export default function Sidebar() {
             </svg>
             <span>select empty</span>
           </button>
+          <button
+            className={`sidebar-settings-btn ${settingsOpen ? "active" : ""}`}
+            onClick={() => setSettingsOpen(!settingsOpen)}
+            title="Settings"
+          >
+            <GearIcon />
+          </button>
+          <button
+            className="sidebar-settings-btn"
+            onClick={() => { window.location.href = "/?setup=1"; }}
+            title="Configure agent paths"
+          >
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.3"/>
+              <path d="M8 5v3l2 2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </button>
         </div>
-        <button
-          className={`sidebar-settings-btn ${settingsOpen ? "active" : ""}`}
-          onClick={() => setSettingsOpen(!settingsOpen)}
-          title="Settings"
-        >
-          <GearIcon />
-          <span>settings</span>
-        </button>
-        <button
-          className="sidebar-settings-btn"
-          onClick={() => { window.location.href = "/?setup=1"; }}
-          title="Configure agent paths"
-        >
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-            <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.3"/>
-            <path d="M8 5v3l2 2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-          <span>agents</span>
-        </button>
       </div>
 
       {/* Drag handle */}
