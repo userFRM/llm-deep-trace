@@ -671,7 +671,7 @@ export default function Sidebar() {
           <input
             ref={searchRef}
             type="text"
-            placeholder="Search sessions (2+ chars: full-text)"
+            placeholder="Search"
             autoComplete="off"
             spellCheck={false}
             value={localSearch}
@@ -693,21 +693,38 @@ export default function Sidebar() {
         </div>
 
         <div className="source-filters">
-          {srcBadges.map(({ key, label }) => (
-            <label key={key} className="source-filter">
-              <input
-                type="checkbox"
-                checked={sourceFilters[key] !== false}
-                onChange={() => toggleSourceFilter(key)}
-              />
-              <span
-                className={`source-filter-label ${sourceFilters[key] !== false ? "active" : "inactive"}`}
-                data-source={key}
-              >
-                {label}
-              </span>
-            </label>
-          ))}
+          {srcBadges.map(({ key, label }) => {
+            const isActive = sourceFilters[key] !== false;
+            const color = sourceColors[key] || "var(--text-2)";
+            return (
+              <label key={key} className="source-filter">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={() => toggleSourceFilter(key)}
+                />
+                <span
+                  className={`source-filter-label ${isActive ? "active" : "inactive"}`}
+                  data-source={key}
+                  style={isActive ? { background: `color-mix(in srgb, ${color} 15%, transparent)`, color, borderColor: `color-mix(in srgb, ${color} 25%, transparent)` } : undefined}
+                >
+                  <span className="source-dot" style={{ background: color }} />
+                  {label}
+                </span>
+              </label>
+            );
+          })}
+          {srcBadges.some(({ key }) => sourceFilters[key] === false) && (
+            <button
+              className="source-filter-clear"
+              title="Show all sources"
+              onClick={() => srcBadges.forEach(({ key }) => { if (sourceFilters[key] === false) toggleSourceFilter(key); })}
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
           <button
             className={`project-group-toggle${groupByProject ? " active" : ""}`}
             onClick={toggleGroupByProject}
