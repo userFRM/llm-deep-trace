@@ -279,7 +279,7 @@ function stripXmlNoise(t: string): string {
     .replace(/<!\[CDATA\[|\]\]>/g, "");
 }
 
-/** Strip noise prefixes (timestamps, system tags, XML) from a candidate label string */
+/** Strip noise prefixes (timestamps, system tags, XML, shutdown) from a candidate label string */
 function stripLabelNoise(t: string): string {
   return stripXmlNoise(t)
     // OpenClaw timestamp prefix [Thu 2026-02-19 16:02 GMT+1]
@@ -288,6 +288,9 @@ function stripLabelNoise(t: string): string {
     .replace(/^\[media attached:[^\]]*\]\s*/i, "")
     // System: [...]
     .replace(/^System:\s*\[[^\]]*\]\s*/i, "")
+    // Shutdown-related prefixes
+    .replace(/^shutdown\s*(request|response)\s*[:—–-]?\s*/i, "")
+    .replace(/^team\s*lead\s*[:—–-]?\s*/i, "")
     // Markdown bold/italic
     .replace(/\*{1,2}(.+?)\*{1,2}/g, "$1")
     // Markdown headers
@@ -296,6 +299,16 @@ function stripLabelNoise(t: string): string {
     .replace(/\s{2,}/g, " ")
     .replace(/\n+/g, " ")
     .trim();
+}
+
+/** Returns true if the session preview/label suggests it only contains shutdown traffic */
+const SHUTDOWN_RE = /\b(shutdown[_ ]?request|shutdown[_ ]?response|shutting\s+down|approve\s+shutdown|shutdown\s+handshake)\b/i;
+
+export function isShutdownSession(s: { label?: string; preview?: string; messageCount?: number }): boolean {
+  // Only for very short sessions (≤4 messages) — shutdown handshakes are brief
+  if ((s.messageCount || 0) > 4) return false;
+  const text = `${s.label || ""} ${s.preview || ""}`;
+  return SHUTDOWN_RE.test(text);
 }
 
 /** Return true if a candidate label is meaningful (not a hash, UUID, or very short noise) */
@@ -345,7 +358,14 @@ export function sessionLabel(s: {
   preview?: string;
   cwd?: string;
   isSubagent?: boolean;
-}): string {
+  messageCount?: number;
+}, renames?: Record<string, string>): string {
+  // Check rename override first
+  if (renames?.[s.sessionId]) return renames[s.sessionId];
+
+  // Short-circuit: shutdown-only sessions get a clean label
+  if (isShutdownSession(s)) return "Shutdown handshake";
+
   const src = s.source || "kova";
   const cwdBase = s.cwd ? (s.cwd.split("/").filter(Boolean).pop() || "") : "";
 
@@ -474,4 +494,44 @@ export function debounce<T extends (...args: unknown[]) => void>(
     clearTimeout(t);
     t = setTimeout(() => fn(...args), ms);
   };
+}
+
+// ── Resume command builder ──────────────────────────────────────────────────
+
+export interface ResumeOptions {
+  skipPermissions?: boolean;
+  forkSession?: boolean;
+  printMode?: boolean;
+}
+
+export function buildResumeCommand(
+  source: string,
+  sessionId: string,
+  cwd?: string,
+  opts: ResumeOptions = {},
+): { command: string; supported: boolean; note?: string } {
+  const cd = cwd ? `cd ${cwd} && ` : "";
+
+  switch (source) {
+    case "claude":
+    case "kova": {
+      const flags: string[] = ["--resume", JSON.stringify(sessionId)];
+      if (opts.skipPermissions) flags.push("--dangerously-skip-permissions");
+      if (opts.forkSession) flags.push("--fork-session");
+      if (opts.printMode) flags.push("--print");
+      return { command: `${cd}claude ${flags.join(" ")}`, supported: true };
+    }
+    case "codex":
+      return { command: `${cd}codex resume ${sessionId}`, supported: true };
+    case "gemini":
+      return { command: `${cd}gemini --resume ${sessionId}`, supported: true };
+    case "opencode":
+      return { command: `${cd}opencode --session ${sessionId}`, supported: true };
+    default:
+      return {
+        command: `# No CLI resume support for "${source}" sessions`,
+        supported: false,
+        note: `${source} does not support session resumption via CLI`,
+      };
+  }
 }

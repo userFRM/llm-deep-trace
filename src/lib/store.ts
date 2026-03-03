@@ -6,6 +6,10 @@ import { normalizeEntries } from "./normalizers";
 
 export type BlockCategory = "thinking" | "exec" | "file" | "web" | "browser" | "msg" | "agent" | "user-msg" | "asst-text";
 
+export type SidebarGroupBy = "project" | "time";
+
+export type MsgLayout = "bubbles" | "cards" | "terminal" | "stream";
+
 export type BlockExpansion = Record<BlockCategory, boolean>;
 
 export interface PinnedBlock {
@@ -32,22 +36,23 @@ interface AppState {
   expandedGroups: Set<string>;
   allThinkingExpanded: boolean;
   blockExpansion: BlockExpansion;
-  treePanelOpen: boolean;
-  treePanelManualClose: boolean;
   theme: string;
   sidebarWidth: number;
-  treePanelWidth: number;
   settingsOpen: boolean;
   blockColors: BlockColors;
   settings: AppSettings;
   scrollTargetIndex: number | null;
   archivedSessionIds: Set<string>;
-  sidebarTab: "browse" | "favourites" | "pinned" | "archived" | "analytics";
+  sidebarTab: "browse" | "analytics";
   activeSessions: Set<string>;
   hiddenBlockTypes: Set<BlockCategory>;
   starredSessionIds: Set<string>;
   pinnedBlocks: Record<string, PinnedBlock[]>;
   selectedProject: string | null;
+  sidebarGroupBy: SidebarGroupBy;
+  sessionRenames: Record<string, string>;
+  trashedSessions: TrashedSession[];
+  msgLayout: MsgLayout;
 
   setSessions: (sessions: SessionInfo[]) => void;
   setCurrentSession: (id: string | null) => void;
@@ -64,11 +69,8 @@ interface AppState {
   collapseAllGroups: () => void;
   toggleAllThinking: () => void;
   toggleBlockExpansion: (category: BlockCategory) => void;
-  setTreePanelOpen: (open: boolean) => void;
-  setTreePanelManualClose: (val: boolean) => void;
   setTheme: (theme: string) => void;
   setSidebarWidth: (w: number) => void;
-  setTreePanelWidth: (w: number) => void;
   setSettingsOpen: (open: boolean) => void;
   setBlockColor: (key: keyof BlockColors, color: string) => void;
   resetBlockColor: (key: keyof BlockColors) => void;
@@ -77,12 +79,19 @@ interface AppState {
   archiveSession: (sessionId: string) => void;
   unarchiveSession: (sessionId: string) => void;
   deleteSessions: (sessionIds: string[]) => Promise<void>;
-  setSidebarTab: (tab: "browse" | "favourites" | "pinned" | "archived" | "analytics") => void;
+  setSidebarTab: (tab: "browse" | "analytics") => void;
   setActiveSessions: (ids: Set<string>) => void;
   toggleHiddenBlockType: (cat: BlockCategory) => void;
   toggleStarred: (sessionId: string) => void;
   togglePinBlock: (sessionId: string, block: PinnedBlock) => void;
   setSelectedProject: (key: string | null) => void;
+  setSidebarGroupBy: (mode: SidebarGroupBy) => void;
+  renameSession: (sessionId: string, name: string) => void;
+  clearRename: (sessionId: string) => void;
+  restoreFromTrash: (sessionId: string) => Promise<void>;
+  permanentDelete: (sessionId: string) => Promise<void>;
+  emptyTrash: () => Promise<void>;
+  setMsgLayout: (layout: MsgLayout) => void;
   initFromLocalStorage: () => void;
   applyFilter: () => void;
 }
@@ -140,17 +149,6 @@ function loadSidebarWidth(): number {
   return 280;
 }
 
-function loadTreePanelWidth(): number {
-  try {
-    const raw = localStorage.getItem("llm-deep-trace-tree-w");
-    if (raw) {
-      const w = parseInt(raw, 10);
-      if (w >= 240 && w <= 600) return w;
-    }
-  } catch { /* ignore */ }
-  return 380;
-}
-
 function loadArchivedIds(): Set<string> {
   try {
     const raw = localStorage.getItem("llm-deep-trace-archived");
@@ -188,6 +186,35 @@ function loadStarred(): Set<string> {
 }
 function saveStarred(ids: Set<string>) {
   try { localStorage.setItem("llm-deep-trace-starred", JSON.stringify([...ids])); } catch { /* ignore */ }
+}
+
+function loadSessionRenames(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem("llm-deep-trace-renames");
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore */ }
+  return {};
+}
+function saveSessionRenames(renames: Record<string, string>) {
+  try { localStorage.setItem("llm-deep-trace-renames", JSON.stringify(renames)); } catch { /* ignore */ }
+}
+
+export interface TrashedSession {
+  sessionId: string;
+  filePath: string;
+  session: SessionInfo;
+  deletedAt: number;
+}
+
+function loadTrashedSessions(): TrashedSession[] {
+  try {
+    const raw = localStorage.getItem("llm-deep-trace-trash");
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore */ }
+  return [];
+}
+function saveTrashedSessions(items: TrashedSession[]) {
+  try { localStorage.setItem("llm-deep-trace-trash", JSON.stringify(items.slice(-50))); } catch { /* ignore */ }
 }
 
 function loadPinnedBlocks(): Record<string, PinnedBlock[]> {
@@ -281,11 +308,8 @@ export const useStore = create<AppState>((set, get) => ({
   expandedGroups: new Set<string>(),
   allThinkingExpanded: false,
   blockExpansion: { thinking: false, exec: false, file: false, web: false, browser: false, msg: false, agent: false, "user-msg": false, "asst-text": false },
-  treePanelOpen: true,
-  treePanelManualClose: false,
   theme: "system",
   sidebarWidth: 280,
-  treePanelWidth: 380,
   settingsOpen: false,
   blockColors: { ...DEFAULT_BLOCK_COLORS },
   settings: { ...DEFAULT_SETTINGS },
@@ -297,6 +321,10 @@ export const useStore = create<AppState>((set, get) => ({
   starredSessionIds: new Set<string>(),
   pinnedBlocks: {},
   selectedProject: null,
+  sidebarGroupBy: "project",
+  sessionRenames: {},
+  trashedSessions: [],
+  msgLayout: "cards",
 
   setSessions: (sessions) => {
     // Filter out tombstoned sessions — SSE must not resurrect deleted sessions
@@ -351,7 +379,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   undoLast: async () => {
-    const { undoStack, sessions, deletedSessionIds } = get();
+    const { undoStack, sessions, deletedSessionIds, trashedSessions } = get();
     if (!undoStack.length) return;
     const top = undoStack[undoStack.length - 1];
     const nextStack = undoStack.slice(0, -1);
@@ -360,9 +388,14 @@ export const useStore = create<AppState>((set, get) => ({
       const newTombstone = new Set(deletedSessionIds);
       for (const e of top.sessions) newTombstone.delete(e.sessionId);
 
+      // Remove from trash list
+      const restoredIds = new Set(top.sessions.map(e => e.sessionId));
+      const newTrash = trashedSessions.filter(t => !restoredIds.has(t.sessionId));
+
       // Restore sessions in store immediately
       const restored = top.sessions.map(e => e.session);
-      set({ sessions: [...sessions, ...restored], deletedSessionIds: newTombstone, undoStack: nextStack });
+      set({ sessions: [...sessions, ...restored], deletedSessionIds: newTombstone, undoStack: nextStack, trashedSessions: newTrash });
+      saveTrashedSessions(newTrash);
       get().applyFilter();
       // Call restore API for each file
       await Promise.allSettled(
@@ -443,9 +476,6 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  setTreePanelOpen: (open) => set({ treePanelOpen: open }),
-  setTreePanelManualClose: (val) => set({ treePanelManualClose: val }),
-
   setTheme: (theme) => {
     set({ theme });
     const root = document.documentElement;
@@ -469,14 +499,6 @@ export const useStore = create<AppState>((set, get) => ({
     set({ sidebarWidth: clamped });
     try {
       localStorage.setItem("llm-deep-trace-sidebar-w", String(clamped));
-    } catch { /* ignore */ }
-  },
-
-  setTreePanelWidth: (w) => {
-    const clamped = Math.max(280, Math.min(600, w));
-    set({ treePanelWidth: clamped });
-    try {
-      localStorage.setItem("llm-deep-trace-tree-w", String(clamped));
     } catch { /* ignore */ }
   },
 
@@ -521,7 +543,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   deleteSessions: async (sessionIds) => {
-    const { sessions, currentSessionId, undoStack, deletedSessionIds } = get();
+    const { sessions, currentSessionId, undoStack, deletedSessionIds, trashedSessions } = get();
     const toDelete = new Set(sessionIds);
     const targets = sessions.filter((s) => toDelete.has(s.sessionId));
 
@@ -533,13 +555,23 @@ export const useStore = create<AppState>((set, get) => ({
         .map(s => ({ sessionId: s.sessionId, filePath: s.filePath!, session: s })),
     };
 
+    // Push to trash list
+    const now = Date.now();
+    const newTrash: TrashedSession[] = [
+      ...trashedSessions,
+      ...targets
+        .filter(s => s.filePath)
+        .map(s => ({ sessionId: s.sessionId, filePath: s.filePath!, session: s, deletedAt: now })),
+    ];
+
     // Add to tombstone FIRST so any in-flight SSE update can't resurrect them
     const newTombstone = new Set(deletedSessionIds);
     for (const id of sessionIds) newTombstone.add(id);
 
     // Remove from store immediately
     const next = sessions.filter((s) => !toDelete.has(s.sessionId));
-    set({ sessions: next, deletedSessionIds: newTombstone, undoStack: [...undoStack.slice(-19), undoEntry] });
+    set({ sessions: next, deletedSessionIds: newTombstone, undoStack: [...undoStack.slice(-19), undoEntry], trashedSessions: newTrash });
+    saveTrashedSessions(newTrash);
 
     // If the currently-viewed session was deleted, clear the panel
     if (currentSessionId && toDelete.has(currentSessionId)) {
@@ -563,16 +595,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   setSidebarTab: (tab) => {
-    const { currentSessionId, archivedSessionIds } = get();
-    // Clear the panel when switching tabs if the active session doesn't belong there
-    let clearSession = false;
-    if (tab === "archived" && currentSessionId && !archivedSessionIds.has(currentSessionId)) {
-      clearSession = true;
-    } else if (tab === "browse" && currentSessionId && archivedSessionIds.has(currentSessionId)) {
-      clearSession = true;
-    }
-    set({ sidebarTab: tab, ...(clearSession ? { currentSessionId: null, currentMessages: [], rawEntries: [] } : {}) });
-    get().applyFilter();
+    set({ sidebarTab: tab });
   },
 
   setActiveSessions: (ids) => set({ activeSessions: ids }),
@@ -590,6 +613,72 @@ export const useStore = create<AppState>((set, get) => ({
     get().applyFilter();
   },
   setSelectedProject: (key) => set({ selectedProject: key }),
+  setSidebarGroupBy: (mode) => {
+    set({ sidebarGroupBy: mode });
+    try { localStorage.setItem("sidebarGroupBy", mode); } catch { /* ignore */ }
+  },
+  renameSession: (sessionId, name) => {
+    const next = { ...get().sessionRenames };
+    if (!name.trim()) delete next[sessionId];
+    else next[sessionId] = name;
+    set({ sessionRenames: next });
+    saveSessionRenames(next);
+    get().applyFilter();
+  },
+  clearRename: (sessionId) => {
+    const next = { ...get().sessionRenames };
+    delete next[sessionId];
+    set({ sessionRenames: next });
+    saveSessionRenames(next);
+    get().applyFilter();
+  },
+  restoreFromTrash: async (sessionId) => {
+    const { trashedSessions, sessions, deletedSessionIds } = get();
+    const item = trashedSessions.find(t => t.sessionId === sessionId);
+    if (!item) return;
+    const newTrash = trashedSessions.filter(t => t.sessionId !== sessionId);
+    const newTombstone = new Set(deletedSessionIds);
+    newTombstone.delete(sessionId);
+    set({ trashedSessions: newTrash, sessions: [...sessions, item.session], deletedSessionIds: newTombstone });
+    saveTrashedSessions(newTrash);
+    get().applyFilter();
+    await fetch(`/api/sessions/${sessionId}/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filePath: item.filePath }),
+    }).catch(() => {});
+  },
+  permanentDelete: async (sessionId) => {
+    const { trashedSessions } = get();
+    const item = trashedSessions.find(t => t.sessionId === sessionId);
+    if (!item) return;
+    const newTrash = trashedSessions.filter(t => t.sessionId !== sessionId);
+    set({ trashedSessions: newTrash });
+    saveTrashedSessions(newTrash);
+    await fetch(`/api/sessions/${sessionId}/permanent-delete`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filePath: item.filePath }),
+    }).catch(() => {});
+  },
+  emptyTrash: async () => {
+    const { trashedSessions } = get();
+    set({ trashedSessions: [] });
+    saveTrashedSessions([]);
+    await Promise.allSettled(
+      trashedSessions.map(item =>
+        fetch(`/api/sessions/${item.sessionId}/permanent-delete`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filePath: item.filePath }),
+        })
+      )
+    );
+  },
+  setMsgLayout: (layout) => {
+    set({ msgLayout: layout });
+    try { localStorage.setItem("llm-deep-trace-msg-layout", layout); } catch { /* ignore */ }
+  },
   togglePinBlock: (sessionId, block) => {
     const current = get().pinnedBlocks;
     const arr = [...(current[sessionId] || [])];
@@ -602,31 +691,38 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   initFromLocalStorage: () => {
+    let groupBy: SidebarGroupBy = "project";
+    try {
+      const raw = localStorage.getItem("sidebarGroupBy");
+      if (raw === "time" || raw === "project") groupBy = raw;
+    } catch { /* ignore */ }
+    let msgLayout: MsgLayout = "cards";
+    try {
+      const raw = localStorage.getItem("llm-deep-trace-msg-layout");
+      if (raw === "bubbles" || raw === "cards" || raw === "terminal" || raw === "stream") msgLayout = raw;
+    } catch { /* ignore */ }
     set({
       expandedGroups: new Set(), // always start collapsed
       settings: { ...loadSettings(), autoExpandToolCalls: false }, // blocks always collapsed by default
       blockColors: loadBlockColors(),
       sidebarWidth: loadSidebarWidth(),
-      treePanelWidth: loadTreePanelWidth(),
       archivedSessionIds: loadArchivedIds(),
       hiddenBlockTypes: loadHiddenBlockTypes(),
       starredSessionIds: loadStarred(),
       pinnedBlocks: loadPinnedBlocks(),
+      sessionRenames: loadSessionRenames(),
+      trashedSessions: loadTrashedSessions(),
+      sidebarGroupBy: groupBy,
+      msgLayout,
     });
   },
 
   applyFilter: () => {
-    const { sessions, searchQuery, sourceFilters, archivedSessionIds, sidebarTab, starredSessionIds, pinnedBlocks } = get();
+    const { sessions, searchQuery, sourceFilters } = get();
     const q = searchQuery.toLowerCase().trim();
     const filtered = sessions.filter((s) => {
       const src = s.source || "kova";
       if (sourceFilters[src] === false) return false;
-      const isArchived = archivedSessionIds.has(s.sessionId);
-      // Tab-specific visibility rules
-      if (sidebarTab === "archived") { if (!isArchived) return false; }
-      else if (sidebarTab === "favourites") { if (!starredSessionIds.has(s.sessionId)) return false; }
-      else if (sidebarTab === "pinned") { if (!(pinnedBlocks[s.sessionId]?.length > 0)) return false; }
-      else { if (isArchived) return false; } // browse
       if (!q) return true;
       const label = (s.label || s.title || s.key || "").toLowerCase();
       const preview = (s.preview || "").toLowerCase();

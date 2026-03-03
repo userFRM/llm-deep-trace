@@ -145,11 +145,9 @@ function BlockPinBtn({ isPinned, onPin }: { isPinned: boolean; onPin: () => void
       onClick={(e) => { e.stopPropagation(); onPin(); }}
     >
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none">
-        <path d="M5 17H19V13L17 5H7L5 13V17Z"
-          stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"
-          fill={isPinned ? "currentColor" : "none"}/>
-        <line x1="5" y1="9" x2="19" y2="9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
-        <line x1="12" y1="17" x2="12" y2="22" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+        <path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"
+          stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"
+          fill={isPinned ? "currentColor" : "none"} />
       </svg>
     </button>
   );
@@ -758,7 +756,6 @@ function UserMessage({ content, time, showTime, isPinned, isOrchestrated, onPin 
   let text = extractText(content);
   text = stripConversationMeta(text);
 
-  // Detect image blocks in user content
   const imageBlocks: React.ReactElement[] = [];
   if (Array.isArray(content)) {
     (content as Record<string, unknown>[]).forEach((block, i) => {
@@ -770,61 +767,50 @@ function UserMessage({ content, time, showTime, isPinned, isOrchestrated, onPin 
 
   if (!text && imageBlocks.length === 0) return null;
 
-  // ── Teammate message detection ──
+  // Teammate message detection
   if (text && hasTeammateMsg(text)) {
     const cards = parseTeammateMsgs(text);
     if (cards.length > 0) {
       const outside = text.replace(/<teammate-message\b[\s\S]*?(?:<\/teammate-message>|$)/g, "").trim();
       return (
-        <div className="msg">
-          {outside && (
-            <div className="msg-user copyable" style={{ marginBottom: 6 }}>
-              {looksLikeMarkdown(outside)
-                ? <div className="md-content msg-user-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(outside) }} />
-                : <div className="msg-user-text">{outside}</div>
-              }
-            </div>
-          )}
-          {cards.map((card, i) => <TeammateMessageCard key={i} msg={card} />)}
-          {showTime && <div className="msg-time">{time}</div>}
+        <div className="msg-turn" data-role="user">
+          <div className="msg-header">
+            <span className="msg-role user">You</span>
+            {showTime && <span className="msg-time">{time}</span>}
+          </div>
+          <div className="msg-body copyable">
+            {outside && (
+              looksLikeMarkdown(outside)
+                ? <div className="md-content" dangerouslySetInnerHTML={{ __html: renderMarkdown(outside) }} />
+                : <div>{outside}</div>
+            )}
+            {cards.map((card, i) => <TeammateMessageCard key={i} msg={card} />)}
+            {text && <CopyButton text={text} label="Copy text" />}
+            {onPin && <BlockPinBtn isPinned={!!isPinned} onPin={onPin} />}
+          </div>
         </div>
       );
     }
   }
 
-  // Orchestrated = injected by the orchestrator in a subagent session, not a human
-  if (isOrchestrated) {
-    return (
-      <div className="msg">
-        <div className={`msg-orchestrated copyable ${isPinned ? "is-pinned" : ""}`}>
-          <div className="msg-orchestrated-label">orchestrator</div>
-          {text && (
-            looksLikeMarkdown(text)
-              ? <div className="md-content msg-user-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />
-              : <div className="msg-orchestrated-text">{text}</div>
-          )}
-          {imageBlocks.length > 0 && <div className="msg-image-row">{imageBlocks}</div>}
-          {text && <CopyButton text={text} label="Copy text" />}
-          {onPin && <BlockPinBtn isPinned={!!isPinned} onPin={onPin} />}
-        </div>
-        {showTime && <div className="msg-time">{time}</div>}
-      </div>
-    );
-  }
+  const roleLabel = isOrchestrated ? "Orchestrator" : "You";
 
   return (
-    <div className="msg">
-      <div className={`msg-user copyable ${isPinned ? "is-pinned" : ""}`}>
+    <div className="msg-turn" data-role="user">
+      <div className="msg-header">
+        <span className="msg-role user">{roleLabel}</span>
+        {showTime && <span className="msg-time">{time}</span>}
+      </div>
+      <div className={`msg-body copyable ${isPinned ? "is-pinned" : ""}`}>
         {text && (
           looksLikeMarkdown(text)
-            ? <div className="md-content msg-user-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />
-            : <div className="msg-user-text">{text}</div>
+            ? <div className="md-content" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />
+            : <div>{text}</div>
         )}
         {imageBlocks.length > 0 && <div className="msg-image-row">{imageBlocks}</div>}
         {text && <CopyButton text={text} label="Copy text" />}
         {onPin && <BlockPinBtn isPinned={!!isPinned} onPin={onPin} />}
       </div>
-      {showTime && <div className="msg-time">{time}</div>}
     </div>
   );
 }
@@ -965,24 +951,27 @@ function AssistantMessage({
   const combinedMd = rawMdParts.join("\n\n");
 
   return (
-    <>
-      {showText && (() => {
-        const blockId = `asst-text-${msgIndex ?? 0}`;
-        const preview = rawMdParts.join(" ").slice(0, 80);
-        return (
-          <div className="msg">
-            <div className={`msg-assistant copyable ${pinnedBlockIds?.has(blockId) ? "is-pinned" : ""}`}>
+    <div className="msg-turn" data-role="assistant">
+      <div className="msg-header">
+        <span className="msg-role assistant">Assistant</span>
+        {showTime && <span className="msg-time">{time}</span>}
+      </div>
+      <div className="msg-body">
+        {showText && (() => {
+          const blockId = `asst-text-${msgIndex ?? 0}`;
+          const preview = rawMdParts.join(" ").slice(0, 80);
+          return (
+            <div className={`copyable ${pinnedBlockIds?.has(blockId) ? "is-pinned" : ""}`}>
               <div className="msg-text">{textOnlyParts}</div>
               <CopyButton text={combinedMd} label="Copy as markdown" />
               {onPinBlock && <BlockPinBtn isPinned={!!pinnedBlockIds?.has(blockId)} onPin={() => onPinBlock(blockId, "asst-text", preview)} />}
             </div>
-            {showTime && <div className="msg-time">{time}</div>}
-          </div>
-        );
-      })()}
-      {thinkingParts}
-      {toolCallParts}
-    </>
+          );
+        })()}
+        {thinkingParts}
+        {toolCallParts}
+      </div>
+    </div>
   );
 }
 
@@ -1153,12 +1142,17 @@ function MessageRenderer({
   if (role === "user") {
     if (hiddenBlockTypes?.has("user-msg")) return null;
     const blockId = `user-${msgIndex ?? 0}`;
-    return wrap(<UserMessage
-      content={msg.content} time={time} showTime={showTime}
-      isPinned={pinnedBlockIds?.has(blockId)}
-      isOrchestrated={isSubagentSession}
-      onPin={onPinBlock ? () => onPinBlock(blockId, "user-msg", String(msg.content).slice(0, 80)) : undefined}
-    />);
+    return wrap(
+      <>
+        <div className="msg-divider" />
+        <UserMessage
+          content={msg.content} time={time} showTime={showTime}
+          isPinned={pinnedBlockIds?.has(blockId)}
+          isOrchestrated={isSubagentSession}
+          onPin={onPinBlock ? () => onPinBlock(blockId, "user-msg", String(msg.content).slice(0, 80)) : undefined}
+        />
+      </>
+    );
   }
   if (role === "assistant")
     return wrap(
