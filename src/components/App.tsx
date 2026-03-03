@@ -1,52 +1,41 @@
 "use client";
 
-import { useEffect, useCallback, useRef, lazy, Suspense, useMemo, useState } from "react";
+import { useEffect, useCallback, useRef, useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
-import { useSSE } from "@/lib/useSSE";
 import { sessionLabel } from "@/lib/client-utils";
+import { useSSE } from "@/lib/useSSE";
+import AppBar from "./AppBar";
 import Sidebar from "./Sidebar";
 import MainPanel from "./MainPanel";
 import AnalyticsDashboard from "./AnalyticsDashboard";
+import SettingsPanel from "./SettingsPanel";
 import SetupView from "./SetupView";
 import ToastContainer from "./Toast";
-
-const SessionTree = lazy(() => import("./SessionTree"));
 
 export default function App() {
   const setSessions = useStore((s) => s.setSessions);
   const setCurrentSession = useStore((s) => s.setCurrentSession);
   const currentSessionId = useStore((s) => s.currentSessionId);
   const sessions = useStore((s) => s.sessions);
-  const currentMessages = useStore((s) => s.currentMessages);
-  const treePanelOpen = useStore((s) => s.treePanelOpen);
-  const setTreePanelOpen = useStore((s) => s.setTreePanelOpen);
-  const treePanelManualClose = useStore((s) => s.treePanelManualClose);
-  const setTreePanelManualClose = useStore((s) => s.setTreePanelManualClose);
-  const treePanelWidth = useStore((s) => s.treePanelWidth);
-  const setTreePanelWidth = useStore((s) => s.setTreePanelWidth);
   const setTheme = useStore((s) => s.setTheme);
   const initFromLocalStorage = useStore((s) => s.initFromLocalStorage);
   const setScrollTargetIndex = useStore((s) => s.setScrollTargetIndex);
   const activeSessions = useStore((s) => s.activeSessions);
   const setMessages = useStore((s) => s.setMessages);
   const sidebarTab = useStore((s) => s.sidebarTab);
+  const settingsOpen = useStore((s) => s.settingsOpen);
+  const setSettingsOpen = useStore((s) => s.setSettingsOpen);
+  const sessionRenames = useStore((s) => s.sessionRenames);
 
-  const treeDragging = useRef(false);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Active session IDs for live indicators on the graph
-  const activeSessionSet = useMemo(
-    () => new Set(activeSessions),
-    [activeSessions]
-  );
-  const [showSetup, setShowSetup] = useState<boolean | null>(null); // null = not yet checked
+  const [showSetup, setShowSetup] = useState<boolean | null>(null);
 
   useEffect(() => {
     const forceSetup = new URLSearchParams(window.location.search).get("setup") === "1";
     const done = localStorage.getItem("llm-deep-trace-setup-done");
-    // Returning users (pre-date the setup screen) have other keys set — auto-skip
     const isReturningUser = !!localStorage.getItem("llm-deep-trace-settings")
       || !!localStorage.getItem("llm-deep-trace-block-colors");
     if (isReturningUser && !done) {
@@ -77,9 +66,6 @@ export default function App() {
     return () => mq.removeEventListener("change", handler);
   }, [setTheme, initFromLocalStorage]);
 
-  // Initial session load — runs ONCE on mount only.
-  // Do NOT add currentSessionId to deps — deletion sets it null which would retrigger this
-  // and fetch all-sessions from disk (overwriting the tombstone-filtered store).
   const didInitRef = useRef(false);
   useEffect(() => {
     if (didInitRef.current) return;
@@ -123,8 +109,6 @@ export default function App() {
     };
   }, [currentSessionId, activeSessions, sessions, setMessages]);
 
-  // The map is a global graph — always available, user-controlled (close with X, reopen with tray handle)
-
   const handleScrollToMessage = useCallback(
     (messageIndex: number) => {
       setScrollTargetIndex(messageIndex);
@@ -149,95 +133,36 @@ export default function App() {
     [sessions, setCurrentSession]
   );
 
-  const handleCloseTree = useCallback(() => {
-    setTreePanelOpen(false);
-    setTreePanelManualClose(true);
-  }, [setTreePanelOpen, setTreePanelManualClose]);
-
-  const handleToggleTree = useCallback(() => {
-    if (treePanelOpen) {
-      handleCloseTree();
-    } else {
-      setTreePanelOpen(true);
-      setTreePanelManualClose(false);
-    }
-  }, [treePanelOpen, handleCloseTree, setTreePanelOpen, setTreePanelManualClose]);
-
-  // Tree panel drag-to-resize
-  const handleTreeMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    treeDragging.current = true;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-
-    const startX = e.clientX;
-    const startW = treePanelWidth;
-
-    const onMove = (ev: MouseEvent) => {
-      if (!treeDragging.current) return;
-      const newW = startW - (ev.clientX - startX);
-      setTreePanelWidth(newW);
+  // Keyboard: Escape to close settings
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && useStore.getState().settingsOpen) {
+        setSettingsOpen(false);
+      }
     };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [setSettingsOpen]);
 
-    const onUp = () => {
-      treeDragging.current = false;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-    };
-
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-  }, [treePanelWidth, setTreePanelWidth]);
-
-  const sess = sessions.find((s) => s.sessionId === currentSessionId);
-  const sessLabel = sess
-    ? sessionLabel(sess)
-    : currentSessionId
-      ? currentSessionId.slice(0, 14) + "\u2026"
-      : "Session";
-
-
-
-  // Show setup on first run (null = still checking localStorage, avoid flash)
   if (showSetup === null) return null;
   if (showSetup) return <SetupView onDone={() => setShowSetup(false)} />;
 
   return (
     <div className="app-shell">
-      <Sidebar />
-      {sidebarTab === "analytics"
-        ? <div className="analytics-dashboard"><AnalyticsDashboard /></div>
-        : <MainPanel />}
-      {/* Right pane tray handle */}
-      <div
-        className={`tray-handle ${treePanelOpen ? "open" : ""}`}
-        onClick={handleToggleTree}
-        title={treePanelOpen ? "Close conversation map" : "Open conversation map"}
-      >
-        <svg width="6" height="24" viewBox="0 0 6 24" fill="none">
-          <rect x="1" y="8" width="1.5" height="8" rx="0.75" fill="currentColor" />
-          <rect x="3.5" y="8" width="1.5" height="8" rx="0.75" fill="currentColor" />
-        </svg>
+      <AppBar />
+      <div className="app-body">
+        <Sidebar />
+        {sidebarTab === "analytics"
+          ? <div className="analytics-dashboard"><AnalyticsDashboard /></div>
+          : <MainPanel />}
       </div>
-      {treePanelOpen && (
-        <div className="tree-panel-wrap" style={{ width: treePanelWidth }}>
-          <div className="tree-resize-handle" onMouseDown={handleTreeMouseDown} />
-          <Suspense fallback={<div className="tree-panel"><div className="loading-state"><div className="spinner" />Loading&hellip;</div></div>}>
-            <SessionTree
-              messages={currentMessages}
-              sessionId={currentSessionId || ""}
-              sessionLabel={sessLabel}
-              highlightSessionId={currentSessionId ?? undefined}
-              allSessions={sessions}
-              activeSessions={activeSessionSet}
-              onScrollToMessage={handleScrollToMessage}
-              onNavigateSession={handleNavigateSession}
-              onClose={handleCloseTree}
-            />
-          </Suspense>
-        </div>
+      {settingsOpen && (
+        <>
+          <div className="overlay-backdrop" onClick={() => setSettingsOpen(false)} />
+          <div className="overlay-panel">
+            <SettingsPanel />
+          </div>
+        </>
       )}
       <ToastContainer />
     </div>

@@ -39,7 +39,6 @@ export interface BlockColors {
 export interface AppSettings {
   showTimestamps: boolean;
   autoExpandToolCalls: boolean;
-  compactSidebar: boolean;
   skipPreamble: boolean;
 }
 
@@ -65,7 +64,6 @@ export const DEFAULT_BLOCK_COLORS: BlockColors = {
 export const DEFAULT_SETTINGS: AppSettings = {
   showTimestamps: true,
   autoExpandToolCalls: false,
-  compactSidebar: false,
   skipPreamble: false,
 };
 
